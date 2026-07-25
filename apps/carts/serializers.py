@@ -66,7 +66,8 @@ class CartItemCreateSerializer(serializers.ModelSerializer):
             "product"
         )
     )
-
+    quantity = serializers.IntegerField(min_value=1)
+ 
     class Meta:
         model = CartItem
         fields = ["id", "product_variant", "quantity"]
@@ -144,6 +145,7 @@ class CartItemCreateSerializer(serializers.ModelSerializer):
         )
 
 
+
 class CartItemUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = CartItem
@@ -151,7 +153,7 @@ class CartItemUpdateSerializer(serializers.ModelSerializer):
         read_only_fields = ["id"]
 
     def validate(self, attrs):
-        quantity = attrs["quantity"]
+        quantity = attrs.get("quantity", self.instance.quantity)
         product_variant = self.instance.product_variant
 
         if not product_variant.is_active:
@@ -174,13 +176,8 @@ class CartItemUpdateSerializer(serializers.ModelSerializer):
                 }
             )
 
-        available_stock = get_available_stock(
-            product_variant
-        )
-        if (
-            available_stock is not None
-            and quantity > available_stock
-        ):
+        available_stock = get_available_stock(product_variant)
+        if available_stock is not None and quantity > available_stock:
             raise serializers.ValidationError(
                 {
                     "quantity": (
