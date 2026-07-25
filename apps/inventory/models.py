@@ -1,7 +1,8 @@
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.db.models import F, Q
-
+from django.core.exceptions import ValidationError
+from django.db import models, transaction
 from apps.products.models.base import SoftDeleteManager, SoftDeleteModel
 from apps.products.models.variant import ProductVariant
 
@@ -137,3 +138,76 @@ class Inventory(SoftDeleteModel):
         inventory = cls.objects.select_for_update().get(id=inventory_id)
         inventory.adjust(delta)
         return inventory
+
+    @classmethod
+    @transaction.atomic
+    def reserve_for_variant(
+        cls,
+        *,
+        product_variant,
+        quantity,
+    ):
+        if quantity <= 0:
+            raise ValidationError(
+                {
+                    "quantity": (
+                        "Reserve quantity must be greater than 0."
+                    )
+                }
+            )
+
+        inventories = (
+            cls.objects
+            .select_for_update()
+            .filter(
+                product_variant=product_variant,
+                is_deleted=False,
+                warehouse__is_active=True,
+                warehouse__is_deleted=False,
+            )
+            .order_by("id")
+        )
+
+        total_available = sum(
+            inventory.available_quantity
+            for inventory in inventories
+        )
+
+        if total_available < quantity:
+            raise ValidationError(
+                {
+                    "quantity": (
+                        "Insufficient available stock."
+                    )
+                }
+            )
+
+        remaining = quantity
+        reserved_inventories = []
+
+        for inventory in inventories:
+
+            if remaining <= 0:
+                break
+
+            available = inventory.available_quantity
+
+            if available <= 0:
+                continue
+
+            reserve_quantity = min(
+                available,
+                remaining,
+            )
+
+            inventory.reserve(
+                reserve_quantity
+            )
+
+            reserved_inventories.append(
+                inventory
+            )
+
+            remaining -= reserve_quantity
+
+        return reserved_inventories    
