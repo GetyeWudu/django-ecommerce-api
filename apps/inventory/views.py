@@ -3,7 +3,6 @@ from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
-from rest_framework.permissions import IsAuthenticatedOrReadOnly
 from apps.inventory.models import Inventory, Warehouse
 from apps.inventory.permissions import IsInventoryManager, IsWarehouseManager
 from apps.inventory.serializers import (
@@ -17,9 +16,13 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework.exceptions import ValidationError as DRFValidationError
 
 class WarehouseViewSet(ModelViewSet):
+    """
+    Warehouse management - STAFF/MANAGER ONLY.
+    This is internal operational data and must not be exposed to customers.
+    """
     queryset = Warehouse.objects.all()
     serializer_class = WarehouseSerializer
-    permission_classes = [IsAuthenticatedOrReadOnly, IsWarehouseManager]
+    permission_classes = [IsWarehouseManager]
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -28,13 +31,15 @@ class WarehouseViewSet(ModelViewSet):
 
 
 class InventoryViewSet(ModelViewSet):
+    """
+    Inventory management - STAFF/MANAGER ONLY.
+    This is internal stock data and must not be exposed to customers.
+    """
     queryset = (
         Inventory.objects.select_related(
             "warehouse",
-            "product_variant",
-            "product_variant__product",
+            "product",
         )
-        .prefetch_related(Prefetch("product_variant__attribute_values"))
         .all()
     )
 

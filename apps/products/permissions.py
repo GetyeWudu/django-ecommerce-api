@@ -63,23 +63,3 @@ class IsProductManager(
 
     }
 
-
-class IsProductVariantManager(
-    HasModelPermission
-):
-
-    app_label = "products"
-
-    model_name = "productvariant"
-
-    permission_map = {
-
-        "POST": "add",
-
-        "PUT": "change",
-
-        "PATCH": "change",
-
-        "DELETE": "delete",
-
-    }

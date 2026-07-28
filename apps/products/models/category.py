@@ -28,6 +28,12 @@ class Category(models.Model):
         related_name="children",
     )
 
+    image = models.ImageField(
+        upload_to="categories/",
+        null=True,
+        blank=True,
+    )
+
     is_active = models.BooleanField(
         default=True,
     )

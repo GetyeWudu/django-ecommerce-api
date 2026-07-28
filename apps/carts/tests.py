@@ -16,11 +16,11 @@ class CartAPITestCase(APITestCase):
     def setUp(self):
         self.user = User.objects.create_user(
             email="user@example.com",
-            "testpass123",
+            password="testpass123",
         )
         self.other_user = User.objects.create_user(
             email="other@example.com",
-            "testpass123",
+            password="testpass123",
         )
         self.product = Product.objects.create(
             name="Demo Product",

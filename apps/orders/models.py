@@ -3,8 +3,9 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
+from django.core.exceptions import ValidationError
 
-from apps.products.models.variant import ProductVariant
+from apps.products.models.product import Product
 
 
 class Order(models.Model):
@@ -16,6 +17,32 @@ class Order(models.Model):
         SHIPPED = "shipped", "Shipped"
         DELIVERED = "delivered", "Delivered"
         CANCELLED = "cancelled", "Cancelled"
+
+    # Valid status transitions: from_status -> [allowed_to_status, ...]
+    VALID_TRANSITIONS = {
+        Status.PENDING: [
+            Status.CONFIRMED,
+            Status.CANCELLED,
+        ],
+        Status.CONFIRMED: [
+            Status.PROCESSING,
+            Status.CANCELLED,
+        ],
+        Status.PROCESSING: [
+            Status.SHIPPED,
+            Status.CANCELLED,
+        ],
+        Status.SHIPPED: [
+            Status.DELIVERED,
+            Status.CANCELLED,
+        ],
+        Status.DELIVERED: [
+            # Delivered is terminal, but can issue refunds separately
+        ],
+        Status.CANCELLED: [
+            # Cancelled is terminal
+        ],
+    }
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -96,6 +123,55 @@ class Order(models.Model):
     def __str__(self):
         return self.order_number
 
+    def can_transition_to(self, new_status):
+        """
+        Check if order can transition from current status to new status.
+        """
+        allowed_transitions = (
+            self.VALID_TRANSITIONS.get(
+                self.status,
+                [],
+            )
+        )
+        return new_status in allowed_transitions
+
+    def clean(self):
+        """
+        Validate status transitions before saving.
+        """
+        if self.pk:  # Only validate on updates
+            old_instance = Order.objects.get(pk=self.pk)
+            if (
+                old_instance.status != self.status
+                and not self.can_transition_to(
+                    self.status
+                )
+            ):
+                raise ValidationError(
+                    {
+                        "status": (
+                            f"Cannot transition from "
+                            f"{old_instance.status} "
+                            f"to {self.status}"
+                        )
+                    }
+                )
+
+    def save(self, *args, **kwargs):
+        """
+        Run validations before saving, but allow bypass for internal operations.
+        Use save(skip_validation=True) when called from services that manage status.
+        """
+        skip_validation = kwargs.pop(
+            "skip_validation",
+            False,
+        )
+        
+        if not skip_validation:
+            self.full_clean()
+        
+        super().save(*args, **kwargs)
+
 
 class OrderItem(models.Model):
 
@@ -105,11 +181,17 @@ class OrderItem(models.Model):
         related_name="items",
     )
 
-    # Keep reference to the variant
-    product_variant = models.ForeignKey(
-        ProductVariant,
+    product = models.ForeignKey(
+        Product,
         on_delete=models.PROTECT,
         related_name="order_items",
+        null=True,
+        blank=True,
+    )
+
+    selected_options = models.JSONField(
+        default=dict,
+        blank=True,
     )
 
     # Historical snapshots

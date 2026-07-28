@@ -8,6 +8,7 @@ class InventoryInline(admin.TabularInline):
     model = Inventory
     extra = 0
     fields = (
+        "product",
         "product_variant",
         "quantity",
         "reserved_quantity",
@@ -20,7 +21,7 @@ class InventoryInline(admin.TabularInline):
         "created_at",
         "updated_at",
     )
-    autocomplete_fields = ("product_variant",)
+    autocomplete_fields = ("product", "product_variant")
     show_change_link = True
 
 
@@ -38,24 +39,9 @@ class WarehouseAdmin(admin.ModelAdmin):
         "created_at",
         "updated_at",
     )
-    search_fields = (
-        "name",
-        "code",
-        "city",
-        "country",
-    )
-    list_filter = (
-        "is_active",
-        "city",
-        "country",
-        "created_at",
-    )
-    readonly_fields = (
-        "created_at",
-        "updated_at",
-        "inventory_count",
-        "total_stock",
-    )
+    search_fields = ("name", "code", "city", "country")
+    list_filter = ("is_active", "city", "country", "created_at")
+    readonly_fields = ("created_at", "updated_at", "inventory_count", "total_stock")
     date_hierarchy = "created_at"
     inlines = (InventoryInline,)
 
@@ -80,48 +66,50 @@ class InventoryAdmin(admin.ModelAdmin):
     list_display = (
         "id",
         "warehouse",
+        "product",
         "product_variant",
-        "variant_sku",
+        "product_sku",
         "quantity",
         "reserved_quantity",
         "available_quantity",
         "created_at",
         "updated_at",
     )
-    list_select_related = (
-        "warehouse",
-        "product_variant",
-        "product_variant__product",
-    )
+    list_select_related = ("warehouse", "product", "product_variant")
     search_fields = (
         "warehouse__name",
         "warehouse__code",
+        "product__sku",
+        "product__name",
         "product_variant__sku",
-        "product_variant__product__name",
     )
     list_filter = (
         "warehouse",
         "warehouse__city",
         "warehouse__country",
-        "product_variant__is_active",
         "created_at",
     )
-    autocomplete_fields = (
-        "warehouse",
-        "product_variant",
-    )
+    autocomplete_fields = ("warehouse", "product", "product_variant")
     readonly_fields = (
         "available_quantity",
         "created_at",
         "updated_at",
-        "variant_sku",
+        "product_sku",
         "product_name",
     )
 
-    @admin.display(description="Variant SKU")
-    def variant_sku(self, obj):
-        return obj.product_variant.sku
+    @admin.display(description="SKU")
+    def product_sku(self, obj):
+        if obj.product_variant_id:
+            return obj.product_variant.sku
+        if obj.product_id:
+            return obj.product.sku
+        return "—"
 
     @admin.display(description="Product")
     def product_name(self, obj):
-        return obj.product_variant.product.name
+        if obj.product_id:
+            return obj.product.name
+        if obj.product_variant_id:
+            return obj.product_variant.product.name
+        return "—"

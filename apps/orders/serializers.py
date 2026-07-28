@@ -40,12 +40,13 @@ class OrderItemReadSerializer(
 
         fields = [
             "id",
-            "product_variant",
+            "product",
             "product_name",
             "sku",
             "unit_price",
             "quantity",
             "subtotal",
+            "selected_options",
             "created_at",
         ]
 

@@ -23,7 +23,7 @@ class WarehouseSerializer(serializers.ModelSerializer):
 class InventoryReadSerializer(serializers.ModelSerializer):
     warehouse_name = serializers.CharField(source="warehouse.name", read_only=True)
     warehouse_code = serializers.CharField(source="warehouse.code", read_only=True)
-    variant_sku = serializers.CharField(source="product_variant.sku", read_only=True)
+    product_sku = serializers.CharField(source="product.sku", read_only=True)
     available_quantity = serializers.IntegerField(read_only=True)
 
     class Meta:
@@ -33,8 +33,8 @@ class InventoryReadSerializer(serializers.ModelSerializer):
             "warehouse",
             "warehouse_name",
             "warehouse_code",
-            "product_variant",
-            "variant_sku",
+            "product",
+            "product_sku",
             "quantity",
             "reserved_quantity",
             "available_quantity",
@@ -49,7 +49,7 @@ class InventoryWriteSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "warehouse",
-            "product_variant",
+            "product",
             "quantity",
             "reserved_quantity",
             "created_at",
@@ -60,7 +60,8 @@ class InventoryWriteSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         quantity = attrs.get("quantity", getattr(self.instance, "quantity", 0))
         reserved_quantity = attrs.get(
-            "reserved_quantity", getattr(self.instance, "reserved_quantity", 0)
+            "reserved_quantity",
+            getattr(self.instance, "reserved_quantity", 0),
         )
 
         if reserved_quantity > quantity:
@@ -69,14 +70,12 @@ class InventoryWriteSerializer(serializers.ModelSerializer):
             )
 
         warehouse = attrs.get("warehouse", getattr(self.instance, "warehouse", None))
-        product_variant = attrs.get(
-            "product_variant", getattr(self.instance, "product_variant", None)
-        )
+        product = attrs.get("product", getattr(self.instance, "product", None))
 
-        if warehouse and product_variant:
+        if warehouse and product:
             duplicate_qs = Inventory.objects.filter(
                 warehouse=warehouse,
-                product_variant=product_variant,
+                product=product,
             )
             if self.instance:
                 duplicate_qs = duplicate_qs.exclude(id=self.instance.id)
@@ -84,7 +83,7 @@ class InventoryWriteSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {
                         "non_field_errors": [
-                            "Inventory for this warehouse and variant already exists."
+                            "Inventory for this warehouse and product already exists."
                         ]
                     }
                 )

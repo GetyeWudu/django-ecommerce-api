@@ -1,3 +1,5 @@
+from django.conf import settings
+from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 from rest_framework_simplejwt.views import (
@@ -18,6 +20,12 @@ urlpatterns = [
     path("api/v1/catalog/", include("apps.products.urls")),
     path("api/v1/inventory/", include("apps.inventory.urls")),
     path("api/v1/cart/", include("apps.carts.urls")),
-    path(
-    "api/v1/orders/",include("apps.orders.urls")),
+    path("api/v1/orders/", include("apps.orders.urls")),
+    path("api/v1/payments/", include("apps.payments.urls")),
+    path("api/v1/shipping/", include("apps.shipping.urls")),
+    path("api/v1/reviews/", include("apps.reviews.urls")),
+    path("api/v1/wishlist/", include("apps.wishlist.urls")),
 ]
+
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

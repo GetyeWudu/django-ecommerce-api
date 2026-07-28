@@ -10,13 +10,15 @@ class ProductImageSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "product",
-            "variant",
             "image",
             "image_url",
+            "alt_text",
             "is_primary",
             "display_order",
+            "created_at",
+            "updated_at",
         ]
-        read_only_fields = ["id", "image_url"]
+        read_only_fields = ["id", "image_url", "created_at", "updated_at"]
 
     def get_image_url(self, obj):
         request = self.context.get("request")

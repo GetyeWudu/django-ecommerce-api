@@ -1,8 +1,5 @@
 
-
 from django.db import models
-
-from .variant import ProductVariant
 
 from .product import Product
 
@@ -12,14 +9,6 @@ class ProductImage(models.Model):
     product = models.ForeignKey(
         Product,
         on_delete=models.PROTECT,
-        related_name="images",
-    )
-
-    variant = models.ForeignKey(
-        ProductVariant,
-        on_delete=models.PROTECT,
-        null=True,
-        blank=True,
         related_name="images",
     )
 
@@ -44,8 +33,12 @@ class ProductImage(models.Model):
         auto_now_add=True,
     )
 
-    def __str__(self):
+    updated_at = models.DateTimeField(
+        auto_now=True,
+    )
 
-        return (
-            f"{self.product.name} image"
-        )
+    class Meta:
+        ordering = ["display_order", "id"]
+
+    def __str__(self):
+        return f"{self.product.name} image"

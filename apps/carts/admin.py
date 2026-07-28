@@ -8,7 +8,7 @@ class CartItemInline(admin.TabularInline):
     model = CartItem
     extra = 0
     fields = (
-        "product_variant",
+        "product",
         "quantity",
         "created_at",
         "updated_at",
@@ -17,7 +17,7 @@ class CartItemInline(admin.TabularInline):
         "created_at",
         "updated_at",
     )
-    autocomplete_fields = ("product_variant",)
+    autocomplete_fields = ("product",)
     show_change_link = True
 
 
@@ -75,7 +75,7 @@ class CartItemAdmin(admin.ModelAdmin):
         "id",
         "cart",
         "customer",
-        "product_variant",
+        "product",
         "sku",
         "product_name",
         "quantity",
@@ -85,23 +85,22 @@ class CartItemAdmin(admin.ModelAdmin):
     list_select_related = (
         "cart",
         "cart__user",
-        "product_variant",
-        "product_variant__product",
+        "product",
     )
     search_fields = (
         "cart__user__username",
         "cart__user__email",
-        "product_variant__sku",
-        "product_variant__product__name",
+        "product__sku",
+        "product__name",
     )
     list_filter = (
         "created_at",
         "updated_at",
-        "product_variant__is_active",
+        "product__is_active",
     )
     autocomplete_fields = (
         "cart",
-        "product_variant",
+        "product",
     )
     readonly_fields = (
         "created_at",
@@ -117,8 +116,8 @@ class CartItemAdmin(admin.ModelAdmin):
 
     @admin.display(description="SKU")
     def sku(self, obj):
-        return obj.product_variant.sku
+        return obj.product.sku
 
     @admin.display(description="Product")
     def product_name(self, obj):
-        return obj.product_variant.product.name
+        return obj.product.name

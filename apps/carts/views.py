@@ -21,7 +21,8 @@ class CartViewSet(GenericViewSet):
         return Cart.objects.filter(
             user=self.request.user
         ).prefetch_related(
-            "items__product_variant__product"
+            "items__product",
+            "items__attribute_selections__attribute_value__attribute",
         )
 
     def get_object(self):
@@ -61,10 +62,9 @@ class CartItemViewSet(ModelViewSet):
             CartItem.objects.filter(
                 cart__user=self.request.user
             )
-            .select_related(
-                "cart",
-                "product_variant",
-                "product_variant__product",
+            .select_related("cart", "product")
+            .prefetch_related(
+                "attribute_selections__attribute_value__attribute"
             )
             .order_by("id")
         )

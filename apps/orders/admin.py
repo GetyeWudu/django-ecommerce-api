@@ -84,7 +84,7 @@ class OrderItemAdmin(admin.ModelAdmin):
 
     readonly_fields = (
         "order",
-        "product_variant",
+        "product",
         "product_name",
         "sku",
         "unit_price",
