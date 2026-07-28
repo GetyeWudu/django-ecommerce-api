@@ -13,7 +13,6 @@ from rest_framework.filters import (
 )
 from django_filters.rest_framework import DjangoFilterBackend
 
-from apps.accounts.permissions import IsEmailVerified
 from apps.products.pagination import ProductPagination
 from apps.products.permissions import IsProductManager
 from apps.products.filters import ProductFilter
@@ -48,11 +47,9 @@ from apps.products.serializers import (
 
 
 class CategoryViewSet(
-    ModelViewSet
-):
+    ModelViewSet):
 
-    queryset = Category.objects.all()
-
+    queryset = Category.objects.all()  # For router detection
     serializer_class = CategorySerializer
     permission_classes = [IsProductManager]
     filterset_fields = ['parent', 'is_active']
@@ -63,23 +60,39 @@ class CategoryViewSet(
         return [IsProductManager()]
     
     def get_queryset(self):
-        """Filter categories to only show ones without a parent (root level) unless explicitly filtered"""
-        queryset = Category.objects.all()
+        """
+        Filter categories based on action:
+        - list: Only active root categories (parent is null)
+        - retrieve: Any active category (regardless of parent)
+        """
+        from django.db.models import Prefetch
         
-        # Check if parent filter is explicitly provided
-        parent_param = self.request.query_params.get('parent')
-        parent_isnull_param = self.request.query_params.get('parent__isnull')
+        queryset = Category.objects.filter(is_active=True)
         
-        # If no parent filters are specified, only return root categories (parent is null)
-        if parent_param is None and parent_isnull_param is None:
-            queryset = queryset.filter(parent__isnull=True)
+        # For list action, only return root categories
+        if self.action == 'list':
+            # Check if parent filter is explicitly provided
+            parent_param = self.request.query_params.get('parent')
+            parent_isnull_param = self.request.query_params.get('parent__isnull')
+            
+            # If no parent filters are specified, only return root categories (parent is null)
+            if parent_param is None and parent_isnull_param is None:
+                queryset = queryset.filter(parent__isnull=True)
         
-        return queryset
+        # Use prefetch_related to optimize queries for children (recursive)
+        active_children = Category.objects.filter(is_active=True)
+        return queryset.prefetch_related(
+            Prefetch('children', queryset=active_children)
+        )
+
+    @property
+    def queryset_for_router(self):
+        """Property for router to detect queryset."""
+        return self.get_queryset()
 
 
 class TagViewSet(
-    ModelViewSet
-):
+    ModelViewSet):
 
     queryset = Tag.objects.all()
 
@@ -88,10 +101,9 @@ class TagViewSet(
 
 
 class ProductViewSet(
-    ModelViewSet
-):
+    ModelViewSet):
 
-    lookup_field = "slug"
+    lookup_field = "pk"  # Default to ID for flexibility
 
     queryset = (
         Product.objects
@@ -103,7 +115,6 @@ class ProductViewSet(
             "tags",
             "images",
             "product_attribute_values__attribute_value__attribute",
-            "variants__variant_attribute_values__attribute_value__attribute",
         )
     )
     pagination_class = (
@@ -164,6 +175,27 @@ class ProductViewSet(
 
             IsProductManager(),
         ]
+
+    def get_object(self):
+        """
+        Override to support both ID and slug lookups.
+        Try ID first (default), then fall back to slug.
+        """
+        pk = self.kwargs.get('pk')
+        try:
+            # Try to get by ID first (if pk is numeric)
+            pk_int = int(pk) if pk else None
+            if pk_int:
+                return self.queryset.get(pk=pk_int)
+        except (ValueError, Product.DoesNotExist):
+            pass
+        
+        # Fall back to slug lookup
+        try:
+            return self.queryset.get(slug=pk)
+        except Product.DoesNotExist:
+            from rest_framework.exceptions import NotFound
+            raise NotFound({"detail": "No Product matches the given query."})
 
     @action(
         detail=False,
@@ -347,8 +379,7 @@ class ProductImageViewSet(ModelViewSet):
 
 
 class AttributeViewSet(
-    ModelViewSet
-):
+    ModelViewSet):
 
     queryset = (
         Attribute.objects
@@ -367,8 +398,7 @@ class AttributeViewSet(
 
 
 class AttributeValueViewSet(
-    ModelViewSet
-):
+    ModelViewSet):
 
     queryset = (
         AttributeValue.objects

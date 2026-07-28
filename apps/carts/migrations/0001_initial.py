@@ -33,11 +33,11 @@ class Migration(migrations.Migration):
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('updated_at', models.DateTimeField(auto_now=True)),
                 ('cart', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='items', to='carts.cart')),
-                ('product_variant', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='cart_items', to='products.productvariant')),
+                ('product', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='cart_items', to='products.product')),
             ],
             options={
-                'indexes': [models.Index(fields=['cart', 'product_variant'], name='carts_carti_cart_id_8cc239_idx')],
-                'constraints': [models.UniqueConstraint(fields=('cart', 'product_variant'), name='unique_cart_item_variant'), models.CheckConstraint(condition=models.Q(('quantity__gt', 0)), name='cart_item_quantity_gt_0')],
+                'indexes': [models.Index(fields=['cart', 'product'], name='carts_carti_cart_id_8cc239_idx')],
+                'constraints': [models.UniqueConstraint(fields=('cart', 'product'), name='unique_cart_item_product'), models.CheckConstraint(condition=models.Q(('quantity__gt', 0)), name='cart_item_quantity_gt_0')],
             },
         ),
     ]

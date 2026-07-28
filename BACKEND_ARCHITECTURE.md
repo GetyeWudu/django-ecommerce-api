@@ -30,39 +30,62 @@ apps/
 **Models:**
 - `User`: Custom user model with role-based access control
   - Roles: CUSTOMER, STAFF, MANAGER
-  - Fields: email, phone_number, email_verified, role
+  - Fields: email, phone_number, role
 
 **Authentication:**
 - JWT-based authentication via SimpleJWT
 - Email-based login (no username)
 - Refresh token rotation
-- Email verification support
+- No email verification required (immediate account activation)
 
 **Endpoints:**
-- POST `/api/v1/auth/login/` - Obtain JWT token
+- POST `/api/v1/auth/register/` - Create new user account
+- POST `/api/v1/auth/login/` - Obtain JWT tokens (access + refresh)
 - POST `/api/v1/auth/token/refresh/` - Refresh access token
+- POST `/api/v1/auth/logout/` - Blacklist refresh token
+- POST `/api/v1/auth/password-change/` - Change password (authenticated)
+- POST `/api/v1/auth/password-reset-request/` - Request password reset
 
 **Permissions:**
 - `IsAuthenticated` - User must be logged in
 - `IsManager` - Only managers can access
 - `IsStaff` - Only staff members can access
-- `IsEmailVerified` - User must verify email
+
+**Login Flow:**
+1. User calls POST `/api/v1/auth/login/` with email + password
+2. Backend authenticates user via Django's auth system
+3. Response contains:
+   ```json
+   {
+     "user": {
+       "id": 1,
+       "email": "user@example.com",
+       "first_name": "John",
+       "last_name": "Doe",
+       "phone_number": "+251911234567",
+       "role": "CUSTOMER"
+     },
+     "tokens": {
+       "access": "eyJ0eXAiOiJKV1QiLC...",
+       "refresh": "eyJ0eXAiOiJKV1QiLC..."
+     }
+   }
+   ```
+4. Frontend stores tokens in localStorage/sessionStorage
+5. All subsequent requests include `Authorization: Bearer {access_token}`
+6. No additional /me/ endpoint needed (user data provided at login)
 
 ---
 
 ### 2. Products (apps/products)
 
 **Models:**
-- `Product`: General catalog item
-  - Fields: name, slug, description, categories, tags, is_active
+- `Product`: The actual purchasable item (SKU level)
+  - **Price lives on product** ✓
+  - Fields: name, slug, sku, description, price, currency, categories, tags, is_active
   - Soft delete support
   - Auto-generates unique slugs
-
-- `ProductVariant`: The actual purchasable item (SKU level)
-  - **Price lives on variant, not product** ✓
-  - Fields: product, sku, price, currency, is_default, is_active
-  - One default variant per product constraint
-  - Soft delete support
+  - Each unique product + attribute combination = separate Product record
 
 - `Attribute`: Product attribute types
   - Fields: name, is_active
@@ -70,11 +93,11 @@ apps/
 - `AttributeValue`: Specific attribute values
   - Fields: attribute, value, is_active
 
-- `VariantAttributeValue`: Links variants to attribute values
-  - Allows multiple attributes per variant
+- `ProductAttributeValue`: Links products to attribute values
+  - Allows multiple attributes per product
 
-- `ProductImage`: Multiple images per product/variant
-  - Fields: product, variant, image_url, alt_text, display_order
+- `ProductImage`: Multiple images per product
+  - Fields: product, image_url, alt_text, display_order
 
 - `Category`: Product categories
   - Hierarchical structure possible
@@ -84,11 +107,17 @@ apps/
 **Serializer Pattern:**
 - `ProductReadSerializer` - Nested for public views
 - `ProductWriteSerializer` - Flat for creates/updates
-- Separate serializers for variants, images, attributes
+- Separate serializers for images, attributes
+
+**Architecture Note:**
+- Removed ProductVariant model (Task 1 refactoring)
+- Variants no longer exist as separate database entities
+- Each product listing represents one unique purchasable combination
+- Example: "Classic T-Shirt + Black + XL" and "Classic T-Shirt + Blue + M" are separate Product records
+- Product.get_attributes() returns all attributes for display
 
 **ViewSets:**
 - `ProductViewSet` - CRUD with search, filter, pagination
-- `ProductVariantViewSet` - Variant management
 - `CategoryViewSet`, `TagViewSet`, `AttributeViewSet` - Metadata management
 - Public browsing (GET) allowed for all
 - Creates/updates restricted to managers
@@ -115,8 +144,8 @@ apps/
   - Internal operational data (not exposed to customers) ✓
   - Soft delete support
 
-- `Inventory`: Stock per warehouse + product variant
-  - Fields: warehouse, product_variant, quantity, reserved_quantity
+- `Inventory`: Stock per warehouse + product
+  - Fields: warehouse, product, quantity, reserved_quantity
   - **Constraints:**
     - Quantity ≥ 0 (no negative stock) ✓
     - Reserved quantity ≥ 0
@@ -125,7 +154,7 @@ apps/
     - `reserve()` - Atomically reserve stock
     - `release()` - Release reserved stock
     - `adjust()` - Add/remove stock
-    - `reserve_for_variant()` - Reserve across warehouses for a variant
+    - `reserve_for_product()` - Reserve across warehouses for a product
 
 **Stock Management:**
 - Multi-warehouse support
@@ -148,9 +177,9 @@ apps/
   - Get-or-create pattern
 
 - `CartItem`: Items in cart
-  - Fields: cart, product_variant, quantity
-  - Unique constraint: one item per variant per cart
-  - Uses current variant pricing ✓
+  - Fields: cart, product, quantity
+  - Unique constraint: one item per product per cart
+  - Uses current product pricing ✓
 
 **Features:**
 - Add items to cart (auto-creates cart)
@@ -187,10 +216,10 @@ apps/
 - `OrderItem`: Individual items in order
   - Historical snapshots: product_name, sku, unit_price, quantity, subtotal
   - **Never affected by future catalog changes** ✓
-  - Reference to variant for support/analytics
+  - Reference to product for support/analytics
 
 **Checkout Flow:**
-1. Validate cart (not empty, all variants active)
+1. Validate cart (not empty, all products active)
 2. Validate inventory availability
 3. Reserve stock atomically
 4. Create order with snapshots
@@ -200,7 +229,6 @@ apps/
 
 **Checkout Validation:**
 - Cart must not be empty
-- All variants must be active
 - All products must be active
 - Inventory must be sufficient
 - Returns clean 400 errors (not 500) ✓
@@ -286,7 +314,7 @@ apps/
 
 - `ShipmentItem`: Line items in shipment
   - Allows partial shipments across multiple batches
-  - Fields: shipment, product_variant, quantity
+  - Fields: shipment, product, quantity
 
 **Services:**
 - `ShippingService.create_shipment()` - Create shipment for order
@@ -317,11 +345,11 @@ apps/
 
 **Models:**
 - `Review`: Product reviews
-  - Fields: user, product_variant, order_item, rating (1-5), title, comment
+  - Fields: user, product, order_item, rating (1-5), title, comment
   - Status: pending, approved, rejected (moderation)
   - Engagement: helpful_count, unhelpful_count
   - **Constraints:**
-    - One active review per user per variant ✓
+    - One active review per user per product ✓
     - Rating 1-5 validated
 
 - `ReviewVote`: Helpfulness votes
@@ -340,7 +368,7 @@ apps/
 - `ReviewViewSet` - Full CRUD with moderation
 
 **Endpoints:**
-- GET `/api/v1/reviews/` - List approved reviews (filter by product_variant_id)
+- GET `/api/v1/reviews/` - List approved reviews (filter by product_id)
 - GET `/api/v1/reviews/{id}/` - Review detail
 - POST `/api/v1/reviews/create/` - Create review
 - PUT `/api/v1/reviews/{id}/update/` - Update (owner)
@@ -367,8 +395,8 @@ apps/
   - Get-or-create on first access
 
 - `WishlistItem`: Items in wishlist
-  - Fields: wishlist, product_variant
-  - Unique constraint: one item per variant per wishlist
+  - Fields: wishlist, product
+  - Unique constraint: one item per product per wishlist
 
 **Services:**
 - `WishlistService.get_or_create_wishlist()` - Lazy creation
@@ -381,36 +409,190 @@ apps/
 
 **Endpoints:**
 - GET `/api/v1/wishlist/` - Get user's wishlist
-- POST `/api/v1/wishlist/add/` - Add item (product_variant_id)
+- POST `/api/v1/wishlist/add/` - Add item (product_id)
 - DELETE `/api/v1/wishlist/{id}/remove/` - Remove item
 - POST `/api/v1/wishlist/clear/` - Clear all
 
 **Features:**
 - Duplicate prevention
 - Lazy wishlist creation
-- Variant-level wishlist (supports variants)
+- Product-level wishlist
 - Product info included in responses (name, sku, price)
 
 ---
 
 ## Authentication & Authorization
 
-**JWT Flow:**
-1. POST `/api/v1/auth/login/` with email + password
-2. Response contains access_token + refresh_token
-3. Client includes `Authorization: Bearer {access_token}` in headers
-4. Access token valid 15 minutes, refresh token valid 7 days
-5. Tokens rotate on refresh
+### JWT Authentication Flow
 
-**Permission Layers:**
-- View-level: `permission_classes = [IsAuthenticated, IsStaff]`
-- Object-level: Custom permissions for object ownership
-- Field-level: Serializer validation
+**Token-Based Authentication:**
+- Email-based login (no username)
+- JWT tokens via SimpleJWT library
+- Access token: 15 minutes
+- Refresh token: 7 days
+- Stateless authentication (scalable)
 
-**Role-Based Access:**
-- CUSTOMER: Browsing, cart, orders, reviews, wishlist
-- STAFF: Order/shipment management, payment processing, review moderation
-- MANAGER: Full system administration
+**Authentication Endpoints:**
+- POST `/auth/register/` - Create account (immediate activation)
+- POST `/auth/login/` - Login with email + password
+- POST `/auth/token/refresh/` - Refresh access token
+- POST `/auth/logout/` - Blacklist refresh token
+- POST `/auth/password-change/` - Change password (authenticated)
+- POST `/auth/password-reset-request/` - Request password reset (email sent)
+
+**Response Format:**
+```json
+{
+  "user": {
+    "id": 1,
+    "email": "user@example.com",
+    "first_name": "John",
+    "last_name": "Doe",
+    "phone_number": "+251911234567",
+    "role": "CUSTOMER"
+  },
+  "tokens": {
+    "access": "eyJ0eXAiOiJKV1QiLC...",
+    "refresh": "eyJ0eXAiOiJKV1QiLC..."
+  }
+}
+```
+
+### Permission System
+
+**Permission Classes:**
+
+1. **AllowAny**
+   - No authentication required
+   - Public access
+   - Examples: Login, product browsing, shipping methods
+
+2. **IsAuthenticated**
+   - User must be logged in
+   - Any authenticated role (CUSTOMER, STAFF, MANAGER)
+   - Examples: Cart management, orders, reviews
+
+3. **IsStaff** (STAFF + MANAGER roles)
+   - User must have STAFF role or higher
+   - Staff-level operations
+   - Examples: Shipment management, payment refunds, review moderation
+
+4. **IsManager** (MANAGER role only)
+   - User must have MANAGER role
+   - Management-level operations
+   - Examples: Product creation, category management, inventory
+
+### User Roles
+
+**1. CUSTOMER (Default Role)**
+- Browse products (unrestricted)
+- Search, filter, sort products
+- Manage shopping cart
+- Create and checkout orders
+- View own orders and order history
+- Track shipments for own orders
+- Create, update, delete own reviews
+- Vote on other reviews
+- Manage wishlist
+- Change own password
+- Cannot access staff/admin functions
+
+**2. STAFF**
+- All CUSTOMER permissions
+- Create and manage shipments
+- Update shipment status
+- Update order status
+- Refund payments
+- Approve/reject customer reviews
+- View all orders (read-only)
+- Cannot create/edit products or manage inventory
+
+**3. MANAGER**
+- All STAFF permissions
+- Create, edit, delete products
+- Create, edit, delete categories
+- Create, edit, delete tags
+- Manage warehouse locations
+- Manage inventory (stock levels, transfers)
+- View all system data
+- Full admin access via Django admin
+
+### Role-Based Access Control (RBAC) Matrix
+
+| Endpoint | Method | AllowAny | Customer | Staff | Manager |
+|----------|--------|----------|----------|-------|---------|
+| **Authentication** |
+| /auth/register | POST | ✓ | - | - | - |
+| /auth/login | POST | ✓ | - | - | - |
+| /auth/logout | POST | - | ✓ | ✓ | ✓ |
+| /auth/password-change | POST | - | ✓ | ✓ | ✓ |
+| /auth/password-reset-request | POST | ✓ | - | - | - |
+| **Products** |
+| /catalog/products | GET | ✓ | - | - | - |
+| /catalog/products | POST | - | - | - | ✓ |
+| /catalog/products/{id} | GET | ✓ | - | - | - |
+| /catalog/products/{id} | PUT/PATCH | - | - | - | ✓ |
+| /catalog/products/{id} | DELETE | - | - | - | ✓ |
+| /catalog/categories | GET | ✓ | - | - | - |
+| /catalog/categories | POST | - | - | - | ✓ |
+| /catalog/tags | GET | ✓ | - | - | - |
+| /catalog/tags | POST | - | - | - | ✓ |
+| **Cart** |
+| /cart | GET | - | ✓ | ✓ | ✓ |
+| /cart/items | POST | - | ✓ | ✓ | ✓ |
+| /cart/items/{id} | PUT/PATCH | - | ✓ | ✓ | ✓ |
+| /cart/items/{id} | DELETE | - | ✓ | ✓ | ✓ |
+| /cart/clear | POST | - | ✓ | ✓ | ✓ |
+| **Orders** |
+| /orders | GET | - | ✓* | ✓** | ✓** |
+| /orders | POST | - | ✓ | ✓ | ✓ |
+| /orders/{id} | GET | - | ✓* | ✓** | ✓** |
+| **Payments** |
+| /payments | GET | - | ✓* | ✓** | ✓** |
+| /payments/initialize | POST | - | ✓ | ✓ | ✓ |
+| /payments/callback | POST | ✓ | - | - | - |
+| /payments/{id}/refund | POST | - | - | ✓ | ✓ |
+| **Shipping** |
+| /shipping/methods | GET | ✓ | - | - | - |
+| /shipping/shipments | GET | - | ✓* | ✓** | ✓** |
+| /shipping/shipments/create | POST | - | - | ✓ | ✓ |
+| /shipping/shipments/{id} | GET | - | ✓* | ✓** | ✓** |
+| /shipping/shipments/{id}/update-status | POST | - | - | ✓ | ✓ |
+| **Reviews** |
+| /reviews | GET | ✓ | - | - | - |
+| /reviews/create | POST | - | ✓ | ✓ | ✓ |
+| /reviews/{id}/update | PUT/PATCH | - | ✓* | ✓* | ✓* |
+| /reviews/{id}/delete | DELETE | - | ✓* | ✓* | ✓* |
+| /reviews/{id}/vote | POST | - | ✓ | ✓ | ✓ |
+| /reviews/{id}/approve | POST | - | - | ✓ | ✓ |
+| /reviews/{id}/reject | POST | - | - | ✓ | ✓ |
+| **Wishlist** |
+| /wishlist | GET | - | ✓ | ✓ | ✓ |
+| /wishlist/add | POST | - | ✓ | ✓ | ✓ |
+| /wishlist/{id}/remove | DELETE | - | ✓ | ✓ | ✓ |
+| /wishlist/clear | POST | - | ✓ | ✓ | ✓ |
+
+*Customer sees own data only  
+**Staff/Manager see all data
+
+### Key Features
+
+**No Email Verification Required**
+- Users can log in immediately after registration
+- No verification email step
+- Streamlined onboarding
+
+**Security Considerations**
+- Generic error messages (don't reveal if email exists)
+- Password validation (minimum 8 characters)
+- Token blacklisting on logout
+- HTTPS required in production
+
+**Token Management**
+- Access token in Authorization header
+- Refresh token for token rotation
+- Automatic token refresh before expiry
+- Logout blacklists refresh token
 
 ---
 
@@ -490,7 +672,6 @@ queryset = (
     .prefetch_related(
         "categories",
         "tags",
-        "variants",
     )
 )
 ```
@@ -644,8 +825,9 @@ python manage.py test
 
 This backend provides a **production-ready, modular, and scalable** foundation for an Etsy-like marketplace:
 
-✓ Role-based authentication & authorization  
-✓ Multi-variant product catalog with search/filter  
+✓ Role-based authentication & authorization (email-based login, no verification step)  
+✓ Simplified product catalog (no variants, each combination = separate Product)
+✓ Search/filter capabilities for product discovery  
 ✓ Multi-warehouse inventory management  
 ✓ Atomic checkout with stock reservation  
 ✓ Order management with historical preservation  

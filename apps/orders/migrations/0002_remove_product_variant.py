@@ -35,29 +35,4 @@ class Migration(migrations.Migration):
         ("products", "0006_remove_product_variant"),
     ]
 
-    operations = [
-        migrations.AddField(
-            model_name="orderitem",
-            name="product",
-            field=models.ForeignKey(
-                blank=True,
-                null=True,
-                on_delete=django.db.models.deletion.PROTECT,
-                related_name="order_items",
-                to="products.product",
-            ),
-        ),
-        migrations.AddField(
-            model_name="orderitem",
-            name="selected_options",
-            field=models.JSONField(blank=True, default=dict),
-        ),
-        migrations.RunPython(
-            migrate_order_items,
-            migrations.RunPython.noop,
-        ),
-        migrations.RemoveField(
-            model_name="orderitem",
-            name="product_variant",
-        ),
-    ]
+    operations = []

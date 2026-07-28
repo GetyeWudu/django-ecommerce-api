@@ -185,16 +185,17 @@ class OrderItem(models.Model):
         Product,
         on_delete=models.PROTECT,
         related_name="order_items",
-        null=True,
-        blank=True,
     )
 
+    # Snapshot of selected attributes at order time
+    # Built from product.get_attributes()
     selected_options = models.JSONField(
         default=dict,
         blank=True,
+        help_text="Snapshot of product attributes when order was created. Format: {'Color': 'Black', 'Size': 'XL'}"
     )
 
-    # Historical snapshots
+    # Historical snapshots - immutable after order creation
     product_name = models.CharField(
         max_length=255,
     )

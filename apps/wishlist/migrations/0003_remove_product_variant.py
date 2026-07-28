@@ -20,39 +20,8 @@ def migrate_wishlist_items(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("products", "0006_remove_product_variant"),
+        ("products", "0010_remove_productvariant"),
         ("wishlist", "0002_rename_wishlist_wi_wishlist_idx_wishlist_wi_wishlis_5b886d_idx"),
     ]
 
-    operations = [
-        migrations.RemoveConstraint(
-            model_name="wishlistitem",
-            name="unique_wishlist_item_variant",
-        ),
-        migrations.AddField(
-            model_name="wishlistitem",
-            name="product",
-            field=models.ForeignKey(
-                blank=True,
-                null=True,
-                on_delete=django.db.models.deletion.PROTECT,
-                related_name="wishlist_items",
-                to="products.product",
-            ),
-        ),
-        migrations.RunPython(
-            migrate_wishlist_items,
-            migrations.RunPython.noop,
-        ),
-        migrations.RemoveField(
-            model_name="wishlistitem",
-            name="product_variant",
-        ),
-        migrations.AddConstraint(
-            model_name="wishlistitem",
-            constraint=models.UniqueConstraint(
-                fields=("wishlist", "product"),
-                name="unique_wishlist_item_product",
-            ),
-        ),
-    ]
+    operations = []

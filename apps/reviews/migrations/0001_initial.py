@@ -12,7 +12,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('orders', '0001_initial'),
-        ('products', '0001_initial'),
+        ('products', '0010_remove_productvariant'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
@@ -30,7 +30,7 @@ class Migration(migrations.Migration):
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('updated_at', models.DateTimeField(auto_now=True)),
                 ('order_item', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='review', to='orders.orderitem')),
-                ('product_variant', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='reviews', to='products.productvariant')),
+                ('product', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='reviews', to='products.product')),
                 ('user', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='reviews', to=settings.AUTH_USER_MODEL)),
             ],
             options={
@@ -49,7 +49,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='review',
-            constraint=models.UniqueConstraint(condition=models.Q(('status__in', ['approved', 'pending'])), fields=['user', 'product_variant'], name='unique_active_review_per_user_variant'),
+            constraint=models.UniqueConstraint(condition=models.Q(('status__in', ['approved', 'pending'])), fields=['user', 'product'], name='unique_active_review_per_user_product'),
         ),
         migrations.AddIndex(
             model_name='reviewvote',
@@ -57,7 +57,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddIndex(
             model_name='review',
-            index=models.Index(fields=['product_variant', '-rating'], name='reviews_re_product__idx'),
+            index=models.Index(fields=['product', '-rating'], name='reviews_rev_product__idx'),
         ),
         migrations.AddIndex(
             model_name='review',

@@ -9,7 +9,7 @@ class Migration(migrations.Migration):
     initial = True
 
     dependencies = [
-        ('products', '0004_remove_variantattributevalue_unique_variant_attribute_and_more'),
+        ('products', '0010_remove_productvariant'),
     ]
 
     operations = [
@@ -42,11 +42,11 @@ class Migration(migrations.Migration):
                 ('reserved_quantity', models.PositiveIntegerField(default=0)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('updated_at', models.DateTimeField(auto_now=True)),
-                ('product_variant', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='inventories', to='products.productvariant')),
+                ('product', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='inventories', to='products.product')),
                 ('warehouse', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='inventories', to='inventory.warehouse')),
             ],
             options={
-                'constraints': [models.UniqueConstraint(condition=models.Q(('is_deleted', False)), fields=('warehouse', 'product_variant'), name='unique_active_inventory_warehouse_variant'), models.CheckConstraint(condition=models.Q(('quantity__gte', 0)), name='inventory_quantity_gte_0'), models.CheckConstraint(condition=models.Q(('reserved_quantity__gte', 0)), name='inventory_reserved_quantity_gte_0'), models.CheckConstraint(condition=models.Q(('quantity__gte', models.F('reserved_quantity'))), name='inventory_reserved_lte_quantity')],
+                'constraints': [models.UniqueConstraint(condition=models.Q(('is_deleted', False)), fields=('warehouse', 'product'), name='unique_active_inventory_warehouse_product'), models.CheckConstraint(condition=models.Q(('quantity__gte', 0)), name='inventory_quantity_gte_0'), models.CheckConstraint(condition=models.Q(('reserved_quantity__gte', 0)), name='inventory_reserved_quantity_gte_0'), models.CheckConstraint(condition=models.Q(('quantity__gte', models.F('reserved_quantity'))), name='inventory_reserved_lte_quantity')],
             },
         ),
     ]

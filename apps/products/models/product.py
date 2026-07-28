@@ -10,6 +10,23 @@ from .tag import Tag
 
 
 class Product(SoftDeleteModel):
+    """
+    Product now represents the exact, sellable item.
+    
+    Every unique product + attribute combination is a separate Product record.
+    Example:
+    - Product 1: Classic T-Shirt, Color=Black, Size=XL, SKU=CTS-BLK-XL, Price=$30
+    - Product 2: Classic T-Shirt, Color=Blue, Size=M, SKU=CTS-BLU-M, Price=$25
+    
+    These are TWO independent Product records with their own:
+    - name (usually same, but can differ)
+    - slug (must be unique - includes attributes)
+    - sku (must be unique)
+    - price (can differ)
+    - inventory (independent)
+    - images (can differ)
+    - attributes (their own ProductAttributeValue records)
+    """
     name = models.CharField(max_length=255)
     slug = models.SlugField(max_length=280, unique=True, blank=True)
     sku = models.CharField(max_length=100, unique=True, blank=True)
@@ -49,73 +66,24 @@ class Product(SoftDeleteModel):
             self.slug = generate_unique_slug(self, self.name)
         super().save(*args, **kwargs)
 
-    def get_available_attributes(self):
+    def get_attributes(self):
         """
-        Structured attribute options derived ONLY from active, in-stock variants.
-
-        Returns:
-            [
-              {"name": "Size", "options": ["S", "M", "L"]},
-              {"name": "Color", "options": ["Black", "Navy"]},
-            ]
-
-        Empty list means the product has no selectable variation UI
-        (single SKU / one-size luxury item).
+        Returns the attributes of this product as a dictionary.
+        
+        Example:
+        {
+            "Color": "Black",
+            "Size": "XL"
+        }
         """
-        from apps.products.models.variant import ProductVariant
-
-        variants = (
-            ProductVariant.objects.active_available()
-            .filter(product=self)
-            .prefetch_related(
-                "variant_attribute_values__attribute_value__attribute",
-            )
-        )
-
-        grouped = {}
-        for variant in variants:
-            assignments = variant.variant_attribute_values.all()
-            if not assignments:
-                continue
-
-            for assignment in assignments:
-                attribute_name = assignment.attribute_value.attribute.name
-                value = assignment.attribute_value.value
-                grouped.setdefault(attribute_name, set()).add(value)
-
-        return [
-            {
-                "name": attribute_name,
-                "options": sorted(options),
-            }
-            for attribute_name, options in sorted(grouped.items())
-        ]
-
-    def has_selectable_variants(self):
-        return bool(self.get_available_attributes())
-
-    def find_variant_by_attribute_values(self, attribute_value_ids):
-        """
-        Resolve a concrete variant from a set of selected attribute value IDs.
-        For products with no attributes, returns the default/active available variant.
-        """
-        from apps.products.models.variant import ProductVariant
-
-        value_ids = sorted({int(value_id) for value_id in attribute_value_ids or []})
-        variants = ProductVariant.objects.active_available().filter(product=self)
-
-        if not value_ids:
-            return (
-                variants.filter(is_default=True).first()
-                or variants.order_by("id").first()
-            )
-
-        for variant in variants.prefetch_related("variant_attribute_values"):
-            variant_value_ids = sorted(
-                assignment.attribute_value_id
-                for assignment in variant.variant_attribute_values.all()
-            )
-            if variant_value_ids == value_ids:
-                return variant
-
-        return None
+        from apps.products.models.attribute import ProductAttributeValue
+        
+        attributes = {}
+        for pav in self.product_attribute_values.select_related(
+            "attribute_value__attribute"
+        ):
+            attr_name = pav.attribute_value.attribute.name
+            attr_value = pav.attribute_value.value
+            attributes[attr_name] = attr_value
+        
+        return attributes

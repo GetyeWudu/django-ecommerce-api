@@ -20,31 +20,11 @@ def migrate_shipment_items(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("products", "0006_remove_product_variant"),
+        ("products", "0010_remove_productvariant"),
         (
             "shipping",
             "0002_rename_shipping_sh_order_i_idx_shipping_sh_order_i_a287c9_idx_and_more",
         ),
     ]
 
-    operations = [
-        migrations.AddField(
-            model_name="shipmentitem",
-            name="product",
-            field=models.ForeignKey(
-                blank=True,
-                null=True,
-                on_delete=django.db.models.deletion.PROTECT,
-                related_name="shipment_items",
-                to="products.product",
-            ),
-        ),
-        migrations.RunPython(
-            migrate_shipment_items,
-            migrations.RunPython.noop,
-        ),
-        migrations.RemoveField(
-            model_name="shipmentitem",
-            name="product_variant",
-        ),
-    ]
+    operations = []

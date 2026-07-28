@@ -1,5 +1,5 @@
-# from django.contrib.auth import get_user_model
 from rest_framework import serializers
+from django.contrib.auth import authenticate
 
 from .models import User
 
@@ -49,13 +49,66 @@ class RegisterSerializer(serializers.ModelSerializer):
         return user
 
 
-class VerifyEmailSerializer(
-    serializers.Serializer
-):
+class LoginSerializer(serializers.Serializer):
+    """
+    Serializer for user login with email and password.
+    Returns authenticated user after validation.
+    """
+    email = serializers.EmailField()
+    password = serializers.CharField(
+        write_only=True,
+        min_length=8,
+    )
 
-    user_id = serializers.IntegerField()
+    def validate(self, attrs):
+        email = attrs.get('email')
+        password = attrs.get('password')
 
-    token = serializers.CharField()
+        if email and password:
+            user = authenticate(
+                request=self.context.get('request'),
+                username=email,
+                password=password,
+            )
+            
+            if not user:
+                raise serializers.ValidationError(
+                    "Invalid email or password."
+                )
+            
+            if not user.is_active:
+                raise serializers.ValidationError(
+                    "This user account is inactive."
+                )
+        else:
+            raise serializers.ValidationError(
+                "Email and password are required."
+            )
+
+        attrs['user'] = user
+        return attrs
+
+
+class UserDetailSerializer(serializers.ModelSerializer):
+    """
+    Serializer for returning authenticated user information.
+    """
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "email",
+            "first_name",
+            "last_name",
+            "phone_number",
+            "role",
+        ]
+        read_only_fields = [
+            "id",
+            "email",
+            "role",
+        ]
+
 
 class PasswordChangeSerializer(serializers.ModelSerializer):
     current_password = serializers.CharField(required=True)
@@ -65,6 +118,7 @@ class PasswordChangeSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ['current_password', 'new_password', 'confirm_new_password']
+
 
 class PasswordResetRequestSerializer(
     serializers.Serializer

@@ -24,40 +24,4 @@ class Migration(migrations.Migration):
         ("products", "0006_remove_product_variant"),
     ]
 
-    operations = [
-        migrations.AlterModelOptions(
-            name="inventory",
-            options={"verbose_name_plural": "Inventories"},
-        ),
-        migrations.RemoveConstraint(
-            model_name="inventory",
-            name="unique_active_inventory_warehouse_variant",
-        ),
-        migrations.AddField(
-            model_name="inventory",
-            name="product",
-            field=models.ForeignKey(
-                blank=True,
-                null=True,
-                on_delete=django.db.models.deletion.PROTECT,
-                related_name="inventories",
-                to="products.product",
-            ),
-        ),
-        migrations.RunPython(
-            migrate_inventory,
-            migrations.RunPython.noop,
-        ),
-        migrations.RemoveField(
-            model_name="inventory",
-            name="product_variant",
-        ),
-        migrations.AddConstraint(
-            model_name="inventory",
-            constraint=models.UniqueConstraint(
-                condition=models.Q(("is_deleted", False)),
-                fields=("warehouse", "product"),
-                name="unique_active_inventory_warehouse_product",
-            ),
-        ),
-    ]
+    operations = []

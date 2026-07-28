@@ -9,7 +9,6 @@ class InventoryInline(admin.TabularInline):
     extra = 0
     fields = (
         "product",
-        "product_variant",
         "quantity",
         "reserved_quantity",
         "available_quantity",
@@ -21,7 +20,7 @@ class InventoryInline(admin.TabularInline):
         "created_at",
         "updated_at",
     )
-    autocomplete_fields = ("product", "product_variant")
+    autocomplete_fields = ("product",)
     show_change_link = True
 
 
@@ -67,7 +66,6 @@ class InventoryAdmin(admin.ModelAdmin):
         "id",
         "warehouse",
         "product",
-        "product_variant",
         "product_sku",
         "quantity",
         "reserved_quantity",
@@ -75,13 +73,12 @@ class InventoryAdmin(admin.ModelAdmin):
         "created_at",
         "updated_at",
     )
-    list_select_related = ("warehouse", "product", "product_variant")
+    list_select_related = ("warehouse", "product")
     search_fields = (
         "warehouse__name",
         "warehouse__code",
         "product__sku",
         "product__name",
-        "product_variant__sku",
     )
     list_filter = (
         "warehouse",
@@ -89,27 +86,16 @@ class InventoryAdmin(admin.ModelAdmin):
         "warehouse__country",
         "created_at",
     )
-    autocomplete_fields = ("warehouse", "product", "product_variant")
+    autocomplete_fields = ("warehouse", "product")
     readonly_fields = (
         "available_quantity",
         "created_at",
         "updated_at",
         "product_sku",
-        "product_name",
     )
 
     @admin.display(description="SKU")
     def product_sku(self, obj):
-        if obj.product_variant_id:
-            return obj.product_variant.sku
         if obj.product_id:
             return obj.product.sku
-        return "—"
-
-    @admin.display(description="Product")
-    def product_name(self, obj):
-        if obj.product_id:
-            return obj.product.name
-        if obj.product_variant_id:
-            return obj.product_variant.product.name
         return "—"

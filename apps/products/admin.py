@@ -1,4 +1,3 @@
-from django import forms
 from django.contrib import admin
 
 from .models import (
@@ -9,67 +8,24 @@ from .models import (
     ProductAttribute,
     ProductAttributeValue,
     ProductImage,
-    ProductVariant,
     Tag,
-    VariantAttributeValue,
 )
 
 
 class ProductImageInline(admin.TabularInline):
+    """Inline for product images."""
     model = ProductImage
     extra = 1
     fields = ("image", "alt_text", "is_primary", "display_order")
 
 
 class ProductAttributeValueInline(admin.TabularInline):
-    """Option pool: multiple Colors / Sizes allowed on one product."""
-
+    """Inline for product attributes."""
     model = ProductAttributeValue
     extra = 1
     autocomplete_fields = ("attribute_value",)
-    verbose_name = "Available option"
-    verbose_name_plural = "Available options (Size/Color pool)"
-
-
-class VariantAttributeValueInline(admin.TabularInline):
-    model = VariantAttributeValue
-    extra = 1
-    autocomplete_fields = ("attribute_value",)
-
-    def formfield_for_foreignkey(self, db_field, request, **kwargs):
-        if db_field.name == "attribute_value":
-            product_id = getattr(request, "_variant_parent_product_id", None)
-            if product_id:
-                allowed_ids = ProductAttributeValue.objects.filter(
-                    product_id=product_id,
-                ).values_list("attribute_value_id", flat=True)
-                kwargs["queryset"] = AttributeValue.objects.filter(
-                    id__in=allowed_ids,
-                    is_active=True,
-                ).select_related("attribute")
-            else:
-                kwargs["queryset"] = AttributeValue.objects.filter(is_active=True)
-        return super().formfield_for_foreignkey(db_field, request, **kwargs)
-
-
-class ProductVariantInlineForm(forms.ModelForm):
-    class Meta:
-        model = ProductVariant
-        fields = (
-            "sku",
-            "price",
-            "currency",
-            "is_default",
-            "is_active",
-        )
-
-
-class ProductVariantInline(admin.StackedInline):
-    model = ProductVariant
-    form = ProductVariantInlineForm
-    extra = 0
-    show_change_link = True
-    fields = ("sku", "price", "currency", "is_default", "is_active")
+    verbose_name = "Product Attribute"
+    verbose_name_plural = "Product Attributes"
 
 
 @admin.register(Category)
@@ -88,7 +44,9 @@ class TagAdmin(admin.ModelAdmin):
 
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
+    """Admin for independent Product records."""
     list_display = (
+        "id",
         "name",
         "sku",
         "price",
@@ -102,50 +60,29 @@ class ProductAdmin(admin.ModelAdmin):
     list_filter = ("is_active", "is_deleted", "categories", "tags", "currency")
     filter_horizontal = ("categories", "tags")
     prepopulated_fields = {"slug": ("name",)}
+    readonly_fields = ("created_at", "updated_at")
     inlines = [
         ProductImageInline,
         ProductAttributeValueInline,
-        ProductVariantInline,
     ]
-
-
-@admin.register(ProductVariant)
-class ProductVariantAdmin(admin.ModelAdmin):
-    list_display = (
-        "sku",
-        "product",
-        "price",
-        "currency",
-        "is_default",
-        "is_active",
-        "is_deleted",
+    fieldsets = (
+        ("Basic Information", {
+            "fields": ("name", "slug", "sku", "description")
+        }),
+        ("Pricing & Currency", {
+            "fields": ("price", "currency")
+        }),
+        ("Organization", {
+            "fields": ("shop_name", "categories", "tags")
+        }),
+        ("Status", {
+            "fields": ("is_active", "is_deleted")
+        }),
+        ("Timestamps", {
+            "fields": ("created_at", "updated_at"),
+            "classes": ("collapse",)
+        }),
     )
-    list_filter = ("is_active", "is_default", "is_deleted", "currency")
-    search_fields = ("sku", "product__name")
-    autocomplete_fields = ("product",)
-    inlines = [VariantAttributeValueInline]
-
-    def get_form(self, request, obj=None, **kwargs):
-        if obj is not None:
-            request._variant_parent_product_id = obj.product_id
-        elif request.method == "GET":
-            product_id = request.GET.get("product")
-            if product_id:
-                request._variant_parent_product_id = product_id
-        return super().get_form(request, obj, **kwargs)
-
-    def formfield_for_manytomany(self, db_field, request, **kwargs):
-        if db_field.name == "attribute_values":
-            product_id = getattr(request, "_variant_parent_product_id", None)
-            if product_id:
-                allowed_ids = ProductAttributeValue.objects.filter(
-                    product_id=product_id,
-                ).values_list("attribute_value_id", flat=True)
-                kwargs["queryset"] = AttributeValue.objects.filter(
-                    id__in=allowed_ids,
-                    is_active=True,
-                )
-        return super().formfield_for_manytomany(db_field, request, **kwargs)
 
 
 @admin.register(Attribute)
@@ -185,3 +122,5 @@ class ProductAttributeValueAdmin(admin.ModelAdmin):
 class ProductImageAdmin(admin.ModelAdmin):
     list_display = ("product", "is_primary", "display_order", "created_at")
     list_filter = ("is_primary",)
+    search_fields = ("product__name",)
+    autocomplete_fields = ("product",)

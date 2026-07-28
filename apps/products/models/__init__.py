@@ -9,7 +9,6 @@ from .attribute import (
 )
 from .product import Product
 from .productImage import ProductImage
-from .variant import ProductVariant, VariantAttributeValue
 
 __all__ = [
     "SoftDeleteModel",
@@ -23,6 +22,4 @@ __all__ = [
     "ProductAttributeValue",
     "Product",
     "ProductImage",
-    "ProductVariant",
-    "VariantAttributeValue",
 ]

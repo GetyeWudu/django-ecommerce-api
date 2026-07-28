@@ -4,7 +4,6 @@ from django.db.models import F, Q
 
 from apps.products.models.base import SoftDeleteManager, SoftDeleteModel
 from apps.products.models.product import Product
-from apps.products.models.variant import ProductVariant
 
 
 class Warehouse(SoftDeleteModel):
@@ -25,6 +24,10 @@ class Warehouse(SoftDeleteModel):
 
 
 class Inventory(SoftDeleteModel):
+    """
+    Inventory now belongs directly to Product.
+    Each Product manages its own independent stock.
+    """
     warehouse = models.ForeignKey(
         Warehouse,
         on_delete=models.PROTECT,
@@ -34,15 +37,6 @@ class Inventory(SoftDeleteModel):
         Product,
         on_delete=models.PROTECT,
         related_name="inventories",
-        null=True,
-        blank=True,
-    )
-    product_variant = models.ForeignKey(
-        ProductVariant,
-        on_delete=models.PROTECT,
-        related_name="inventories",
-        null=True,
-        blank=True,
     )
     quantity = models.PositiveIntegerField(default=0)
     reserved_quantity = models.PositiveIntegerField(default=0)
@@ -56,13 +50,8 @@ class Inventory(SoftDeleteModel):
         verbose_name_plural = "Inventories"
         constraints = [
             models.UniqueConstraint(
-                fields=["warehouse", "product_variant"],
-                condition=Q(is_deleted=False, product_variant__isnull=False),
-                name="unique_active_inventory_warehouse_variant",
-            ),
-            models.UniqueConstraint(
                 fields=["warehouse", "product"],
-                condition=Q(is_deleted=False, product__isnull=False, product_variant__isnull=True),
+                condition=Q(is_deleted=False),
                 name="unique_active_inventory_warehouse_product",
             ),
             models.CheckConstraint(
@@ -80,18 +69,13 @@ class Inventory(SoftDeleteModel):
         ]
 
     def __str__(self):
-        target = self.product_variant.sku if self.product_variant_id else (
-            self.product.sku if self.product_id else "unassigned"
-        )
-        return f"{target} @ {self.warehouse.code}"
+        return f"{self.product.sku} @ {self.warehouse.code}"
 
     @property
     def available_quantity(self):
         return self.quantity - self.reserved_quantity
 
     def clean(self):
-        if not self.product_id and not self.product_variant_id:
-            raise ValidationError("Inventory requires a product or product variant.")
         if self.quantity < 0:
             raise ValidationError({"quantity": "Quantity must be greater than or equal to 0."})
         if self.reserved_quantity < 0:
@@ -102,10 +86,9 @@ class Inventory(SoftDeleteModel):
             raise ValidationError(
                 {"reserved_quantity": "Reserved quantity cannot be greater than quantity."}
             )
-        if self.product_variant_id and not self.product_id:
-            self.product = self.product_variant.product
 
     def reserve(self, quantity):
+        """Reserve stock for a product. Atomic and thread-safe."""
         if quantity <= 0:
             raise ValidationError({"quantity": "Reserve quantity must be greater than 0."})
         if quantity > self.available_quantity:
@@ -116,6 +99,7 @@ class Inventory(SoftDeleteModel):
         self.save(update_fields=["reserved_quantity", "updated_at"])
 
     def release(self, quantity):
+        """Release reserved stock. Atomic and thread-safe."""
         if quantity <= 0:
             raise ValidationError({"quantity": "Release quantity must be greater than 0."})
         if quantity > self.reserved_quantity:
@@ -128,6 +112,7 @@ class Inventory(SoftDeleteModel):
         self.save(update_fields=["reserved_quantity", "updated_at"])
 
     def adjust(self, delta):
+        """Adjust inventory by delta (positive or negative). Atomic and thread-safe."""
         new_quantity = self.quantity + delta
         if new_quantity < 0:
             raise ValidationError({"quantity": "Adjustment would result in negative stock."})
@@ -142,21 +127,25 @@ class Inventory(SoftDeleteModel):
 
     @classmethod
     @transaction.atomic
-    def reserve_for_variant(cls, *, product_variant, quantity):
+    def reserve_for_product(cls, *, product, quantity):
+        """
+        Reserve stock for a product across all warehouses.
+        Uses select_for_update to prevent race conditions.
+        """
         if quantity <= 0:
             raise ValidationError({"quantity": "Reserve quantity must be greater than 0."})
 
         inventories = (
             cls.objects.select_for_update()
             .filter(
-                product_variant=product_variant,
+                product=product,
                 is_deleted=False,
                 warehouse__is_active=True,
                 warehouse__is_deleted=False,
             )
             .order_by("id")
         )
-
+        
         total_available = sum(inventory.available_quantity for inventory in inventories)
         if total_available < quantity:
             raise ValidationError({"quantity": "Insufficient available stock."})
@@ -178,52 +167,40 @@ class Inventory(SoftDeleteModel):
 
     @classmethod
     @transaction.atomic
-    def reserve_for_product(cls, *, product, quantity):
-        """Backward-compatible helper: prefer variant inventory, else product inventory."""
-        default_variant = (
-            ProductVariant.objects.active_available()
-            .filter(product=product, is_default=True)
-            .first()
-            or ProductVariant.objects.active_available()
-            .filter(product=product)
-            .order_by("id")
-            .first()
-        )
-        if default_variant:
-            return cls.reserve_for_variant(
-                product_variant=default_variant,
-                quantity=quantity,
-            )
-
+    def release_for_product(cls, *, product, quantity):
+        """
+        Release reserved stock for a product across warehouses.
+        Uses select_for_update to prevent race conditions.
+        """
         if quantity <= 0:
-            raise ValidationError({"quantity": "Reserve quantity must be greater than 0."})
+            raise ValidationError({"quantity": "Release quantity must be greater than 0."})
 
         inventories = (
             cls.objects.select_for_update()
             .filter(
                 product=product,
-                product_variant__isnull=True,
                 is_deleted=False,
+                reserved_quantity__gt=0,
                 warehouse__is_active=True,
                 warehouse__is_deleted=False,
             )
             .order_by("id")
         )
-        total_available = sum(inventory.available_quantity for inventory in inventories)
-        if total_available < quantity:
-            raise ValidationError({"quantity": "Insufficient available stock."})
+        
+        total_reserved = sum(inventory.reserved_quantity for inventory in inventories)
+        if total_reserved < quantity:
+            raise ValidationError({"quantity": "Cannot release more than reserved."})
 
         remaining = quantity
-        reserved_inventories = []
+        released_inventories = []
         for inventory in inventories:
             if remaining <= 0:
                 break
-            available = inventory.available_quantity
-            if available <= 0:
+            if inventory.reserved_quantity <= 0:
                 continue
-            reserve_quantity = min(available, remaining)
-            inventory.reserve(reserve_quantity)
-            reserved_inventories.append(inventory)
-            remaining -= reserve_quantity
+            release_quantity = min(inventory.reserved_quantity, remaining)
+            inventory.release(release_quantity)
+            released_inventories.append(inventory)
+            remaining -= release_quantity
 
-        return reserved_inventories
+        return released_inventories

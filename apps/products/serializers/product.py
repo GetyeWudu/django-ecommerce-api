@@ -3,20 +3,15 @@ from rest_framework import serializers
 from apps.inventory.models import Inventory
 from apps.products.models.attribute import AttributeValue, ProductAttributeValue
 from apps.products.models.product import Category, Product, Tag
-from apps.products.models.variant import ProductVariant
 from .category import CategoryReadSerializer, CategorySerializer
 from .productImage import ProductImageSerializer
 from .tag import TagReadSerializer, TagSerializer
 
 
 def get_product_available_stock(product):
-    variants = ProductVariant.objects.active_available().filter(product=product)
-    if variants.exists():
-        return sum(variant.available_quantity for variant in variants)
-
+    """Get available stock for a product from its inventories."""
     inventories = Inventory.objects.filter(
         product=product,
-        product_variant__isnull=True,
         is_deleted=False,
         warehouse__is_active=True,
         warehouse__is_deleted=False,
@@ -24,72 +19,8 @@ def get_product_available_stock(product):
     return sum(inventory.available_quantity for inventory in inventories)
 
 
-def group_product_attributes(product):
-    """Configured option pool (admin), not necessarily in-stock."""
-    assignments = (
-        ProductAttributeValue.objects.filter(
-            product=product,
-            attribute_value__is_active=True,
-        )
-        .select_related("attribute_value__attribute")
-        .order_by("attribute_value__attribute__name", "attribute_value__value")
-    )
-
-    grouped = {}
-    for assignment in assignments:
-        attribute_name = assignment.attribute_value.attribute.name
-        grouped.setdefault(attribute_name, []).append(
-            {
-                "id": assignment.attribute_value_id,
-                "value": assignment.attribute_value.value,
-            }
-        )
-
-    return [
-        {"attribute": attribute_name, "values": values}
-        for attribute_name, values in grouped.items()
-    ]
-
-
-class ProductVariantDetailSerializer(serializers.ModelSerializer):
-    available_quantity = serializers.SerializerMethodField()
-    is_in_stock = serializers.SerializerMethodField()
-    attribute_values = serializers.SerializerMethodField()
-
-    class Meta:
-        model = ProductVariant
-        fields = [
-            "id",
-            "sku",
-            "price",
-            "currency",
-            "is_default",
-            "is_active",
-            "available_quantity",
-            "is_in_stock",
-            "attribute_values",
-        ]
-
-    def get_available_quantity(self, obj):
-        return obj.available_quantity
-
-    def get_is_in_stock(self, obj):
-        return obj.is_in_stock
-
-    def get_attribute_values(self, obj):
-        return [
-            {
-                "id": assignment.attribute_value_id,
-                "attribute": assignment.attribute_value.attribute.name,
-                "value": assignment.attribute_value.value,
-            }
-            for assignment in obj.variant_attribute_values.select_related(
-                "attribute_value__attribute"
-            )
-        ]
-
-
 class ProductReadSerializer(serializers.ModelSerializer):
+    """Basic product information for list/read endpoints."""
     categories = CategoryReadSerializer(many=True, read_only=True)
     tags = TagReadSerializer(many=True, read_only=True)
 
@@ -113,13 +44,14 @@ class ProductReadSerializer(serializers.ModelSerializer):
 
 
 class ProductDetailSerializer(serializers.ModelSerializer):
+    """
+    Detailed product information including attributes and inventory.
+    Each product is an exact, sellable item with its own attributes.
+    """
     categories = CategorySerializer(many=True, read_only=True)
     tags = TagSerializer(many=True, read_only=True)
     images = ProductImageSerializer(many=True, read_only=True)
     attributes = serializers.SerializerMethodField()
-    selectable_attributes = serializers.SerializerMethodField()
-    has_selectable_variants = serializers.SerializerMethodField()
-    variants = serializers.SerializerMethodField()
     available_quantity = serializers.SerializerMethodField()
     is_in_stock = serializers.SerializerMethodField()
 
@@ -138,9 +70,6 @@ class ProductDetailSerializer(serializers.ModelSerializer):
             "tags",
             "images",
             "attributes",
-            "selectable_attributes",
-            "has_selectable_variants",
-            "variants",
             "available_quantity",
             "is_in_stock",
             "is_active",
@@ -150,21 +79,8 @@ class ProductDetailSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at", "updated_at"]
 
     def get_attributes(self, obj):
-        return group_product_attributes(obj)
-
-    def get_selectable_attributes(self, obj):
-        return obj.get_available_attributes()
-
-    def get_has_selectable_variants(self, obj):
-        return obj.has_selectable_variants()
-
-    def get_variants(self, obj):
-        variants = (
-            ProductVariant.objects.active_available()
-            .filter(product=obj)
-            .prefetch_related("variant_attribute_values__attribute_value__attribute")
-        )
-        return ProductVariantDetailSerializer(variants, many=True).data
+        """Return product attributes as {attribute_name: attribute_value}."""
+        return obj.get_attributes()
 
     def get_available_quantity(self, obj):
         return get_product_available_stock(obj)
@@ -174,6 +90,7 @@ class ProductDetailSerializer(serializers.ModelSerializer):
 
 
 class ProductWriteSerializer(serializers.ModelSerializer):
+    """For creating/updating products."""
     slug = serializers.CharField(read_only=True)
     attribute_value_ids = serializers.ListField(
         child=serializers.IntegerField(),
@@ -217,6 +134,7 @@ class ProductWriteSerializer(serializers.ModelSerializer):
         return categories
 
     def _sync_attribute_values(self, product, attribute_value_ids):
+        """Sync ProductAttributeValue records for this product."""
         ProductAttributeValue.objects.filter(product=product).delete()
         if not attribute_value_ids:
             return
@@ -262,9 +180,11 @@ class ProductWriteSerializer(serializers.ModelSerializer):
 
 
 class ProductListSerializer(serializers.ModelSerializer):
+    """Simplified product info for list endpoints."""
     primary_image = serializers.SerializerMethodField()
     available_quantity = serializers.SerializerMethodField()
     is_in_stock = serializers.SerializerMethodField()
+    attributes = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
@@ -277,6 +197,7 @@ class ProductListSerializer(serializers.ModelSerializer):
             "currency",
             "shop_name",
             "primary_image",
+            "attributes",
             "available_quantity",
             "is_in_stock",
             "is_active",
@@ -291,6 +212,10 @@ class ProductListSerializer(serializers.ModelSerializer):
         if request:
             return request.build_absolute_uri(image.image.url)
         return image.image.url
+
+    def get_attributes(self, obj):
+        """Return product attributes as {attribute_name: attribute_value}."""
+        return obj.get_attributes()
 
     def get_available_quantity(self, obj):
         return get_product_available_stock(obj)

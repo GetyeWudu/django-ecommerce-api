@@ -9,7 +9,6 @@ from .product import (
     ProductWriteSerializer,
     ProductDetailSerializer,
     ProductListSerializer,
-    ProductVariantDetailSerializer,
 )
 
 __all__ = [
@@ -24,5 +23,4 @@ __all__ = [
     "ProductWriteSerializer",
     "ProductDetailSerializer",
     "ProductListSerializer",
-    "ProductVariantDetailSerializer",
 ]
